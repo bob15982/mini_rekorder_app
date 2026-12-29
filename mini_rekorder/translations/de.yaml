@@ -1,0 +1,19 @@
+configuration:
+  scharf_schalter:
+    name: Schalter „Kameras scharf“
+    description: Nur solange dieser Schalter an ist, verbindet sich der Rekorder mit den Kameras. Er wird nur gelesen, nie geschaltet.
+  kameras:
+    name: Kameras
+    description: Adresse, Benutzer und Passwort des Kamera-Kontos (Tapo-App → Kamera → Erweitert → Kamera-Konto). Die Angaben bleiben in Home Assistant. stream1 ist das scharfe Bild, stream2 das kleine. Sind Aufnahme und Erkennung gleich, braucht der Rekorder nur eine Verbindung zur Kamera.
+  vorlauf:
+    name: Sekunden vor dem Ereignis
+  nachlauf:
+    name: Sekunden nach dem Ereignis
+  schwelle:
+    name: Sicherheit der Personenerkennung
+    description: 0,5 ist ausgewogen. Höher bedeutet weniger Fehlalarme, aber eher übersehene Personen.
+  ton:
+    name: Ton mit aufnehmen
+  mindestens_frei_gb:
+    name: Freier Speicherplatz in GB
+    description: Wird es enger, löscht der Rekorder seine ältesten Aufnahmen. Andere Dateien rührt er nicht an.

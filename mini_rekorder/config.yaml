@@ -1,0 +1,50 @@
+name: Mini-Rekorder
+version: "0.1.0"
+slug: mini_rekorder
+url: https://github.com/bob15982/mini_rekorder_app
+description: Kleiner Kamera-Rekorder mit Personenerkennung
+arch:
+  - amd64
+startup: application
+boot: auto
+stage: experimental
+init: true
+timeout: 30
+homeassistant_api: true
+services:
+  - mqtt:need
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:cctv
+panel_title: Mini-Rekorder
+panel_admin: true
+watchdog: http://[HOST]:[PORT:8099]/gesund
+map:
+  - type: media
+    read_only: false
+backup_exclude:
+  - "*.teil"
+options:
+  scharf_schalter: input_boolean.kameras_scharf
+  kameras: []
+  vorlauf: 10
+  nachlauf: 15
+  schwelle: 0.5
+  ton: false
+  mindestens_frei_gb: 10
+schema:
+  scharf_schalter: match(^(input_boolean|switch|binary_sensor)\.[a-z0-9_]+$)
+  kameras:
+    - name: match(^[a-z0-9_]+$)
+      adresse: str
+      benutzer: str
+      passwort: password
+      aufnahme: list(stream1|stream2)
+      erkennung: list(stream1|stream2)
+      person_tage: int(1,60)
+      bewegung_tage: int(0,30)
+  vorlauf: int(0,30)
+  nachlauf: int(5,60)
+  schwelle: float(0.3,0.9)
+  ton: bool
+  mindestens_frei_gb: int(1,100)
