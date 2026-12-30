@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.1.2
+
+- Behoben: Aufnahmen ruckelten bei Kameras mit springenden Zeitangaben. Alle Bilder werden jetzt gleichmäßig abgespielt.
+
 ## 0.1.1
 
 - Neu: Aufnahme auf Wunsch, Nachricht `JETZT` an `minirekorder/<kamera>/aufnehmen`.

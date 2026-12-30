@@ -8,6 +8,7 @@ from fractions import Fraction
 from typing import NamedTuple
 
 import av
+import numpy as np
 
 log = logging.getLogger("clip")
 HOECHSTENS_BYTES = 48 * 1024 * 1024  # Notbremse für den Vorlauf je Kamera
@@ -62,14 +63,58 @@ class Vorlauf:
         return list(self._pakete)[start:]
 
 
+def glaetten(zeiten, fenster=45, luecke=1.5):
+    """Gleichmäßige Bildzeiten (Sekunden) aus den oft springenden Zeitangaben der Kamera.
+
+    Manche Kameras geben mehreren Bildern dieselbe Zeit und machen dann eine Pause; das Video ruckelt, obwohl
+    alle Bilder da sind. Je Bild zählt die Ausgleichsgerade durch seine Nachbarn. Echte Aussetzer bleiben Pausen.
+    """
+    zeiten = np.asarray(zeiten, float)
+    neu = zeiten.copy()
+    grenzen = [0, *(np.flatnonzero(np.diff(zeiten) > luecke) + 1), len(zeiten)]
+    for von, bis in zip(grenzen, grenzen[1:]):
+        for i in range(von, bis):
+            a, b = max(von, i - fenster), min(bis, i + fenster + 1)
+            if b - a < 3:
+                continue
+            x = np.arange(a, b) - i
+            y = zeiten[a:b]
+            xm, ym = x.mean(), y.mean()
+            neu[i] = ym - xm * ((x - xm) @ (y - ym)) / ((x - xm) @ (x - xm))
+    return neu - neu[0] if len(neu) else neu
+
+
+def _bildzeiten(teil):
+    """Neue Zeit für jedes Bild oder None, wenn sich nichts glätten lässt."""
+    with av.open(teil) as ein:
+        video = ein.streams.video[0]
+        zeiten = []
+        for p in ein.demux(video):
+            if p.dts is None:
+                continue
+            if p.pts != p.dts:
+                return None  # Bilder in anderer Reihenfolge, die Zeiten gehören dann so
+            zeiten.append(p.dts)
+        takt = []
+        for t in np.rint(glaetten(np.array(zeiten) * float(video.time_base)) / float(video.time_base)):
+            takt.append(max(int(t), takt[-1] + 1 if takt else 0))
+        return takt
+
+
 def _fertigstellen(teil, ziel):
-    """Aus der absturzsicheren Teildatei eine normale MP4 machen, die jedes Handy abspielt."""
+    """Aus der absturzsicheren Teildatei eine normale MP4 machen, die jedes Handy flüssig abspielt."""
     neu = ziel + ".neu"
+    takt = _bildzeiten(teil)
+    n = 0
     with av.open(teil) as ein, av.open(neu, "w", format="mp4", options={"movflags": "faststart"}) as aus:
         spuren = {s.index: aus.add_stream_from_template(s) for s in ein.streams if s.type in ("video", "audio")}
         for p in ein.demux():
             if p.dts is None or p.stream_index not in spuren:
                 continue
+            if takt and p.stream.type == "video":
+                p.dts = p.pts = takt[n]
+                p.duration = takt[n + 1] - takt[n] if n + 1 < len(takt) else p.duration
+                n += 1
             p.stream = spuren[p.stream_index]
             aus.mux(p)
     os.replace(neu, ziel)

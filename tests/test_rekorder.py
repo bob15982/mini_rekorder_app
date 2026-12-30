@@ -27,7 +27,7 @@ import ablage  # noqa: E402
 import kamera  # noqa: E402
 import optionen  # noqa: E402
 import zuhause  # noqa: E402
-from clip import Clip, Paket, Vorlauf, reste_retten  # noqa: E402
+from clip import Clip, Paket, Vorlauf, glaetten, reste_retten  # noqa: E402
 from erkennung import Bestaetigung, Bewegung, Personenerkennung, ausschnitt, bewegt_sich  # noqa: E402
 from optionen import KameraOptionen, Optionen  # noqa: E402
 from seite import Seite  # noqa: E402
@@ -194,6 +194,29 @@ class TestClip(Ordner):
         with av.open(pfad) as c:
             self.assertEqual(sum(1 for _ in c.decode(video=0)), 60)
         self.assertEqual(len(os.listdir(os.path.dirname(pfad))), 1)
+
+    def test_springende_kamerazeiten_werden_fluessig(self):
+        """So kommen die Zeiten von echten Kameras: ein Drittel der Bilder zugleich, dann fast eine halbe Sekunde Pause."""
+        with av.open(str(self.video)) as q:
+            strom = q.streams.video[0]
+            je_bild = round(1 / 15 / strom.time_base)
+            c = Clip(os.path.join(self.ordner, "vorne"), time.time(), strom)
+            for i, p in enumerate(pakete(q)):
+                zeit = (i + 6 if i % 15 < 8 else i) * je_bild
+                c.schreiben(p._replace(pts=zeit, dts=zeit))
+            pfad = c.schliessen()
+        with av.open(pfad) as c:
+            zeiten = [float(b.pts * b.time_base) for b in c.decode(video=0)]
+        self.assertEqual(len(zeiten), 60)
+        abstaende = np.diff(zeiten)
+        self.assertGreater(abstaende.min(), 0.04)
+        self.assertLess(abstaende.max(), 0.1)
+
+    def test_echte_aussetzer_bleiben_pausen(self):
+        zeiten = np.concatenate([np.arange(60) / 15, 10 + np.arange(60) / 15])
+        neu = np.diff(glaetten(zeiten))
+        self.assertAlmostEqual(neu[59], zeiten[60] - zeiten[59], places=2)
+        self.assertAlmostEqual(np.delete(neu, 59).max(), 1 / 15, places=3)
 
     def test_zwei_clips_in_derselben_sekunde(self):
         with mock.patch("time.time", return_value=1.8e9):
