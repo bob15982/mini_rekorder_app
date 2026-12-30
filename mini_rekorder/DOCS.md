@@ -29,6 +29,7 @@ Dann gibt es nur eine Verbindung je Kamera, aber kleinere Bilder (640×360).
 | `minirekorder/<kamera>/clip` | Datei des fertigen Clips |
 | `minirekorder/<kamera>/stoerung` | `ON`, wenn trotz „scharf“ 45 s lang kein Bild kommt |
 | `minirekorder/arbeitsspeicher` | Verbrauch in MB, alle 5 Minuten |
+| `minirekorder/<kamera>/aufnehmen` | Nachricht `JETZT` speichert einen kurzen Clip, solange scharf ist. Er wird wie Bewegung aufbewahrt |
 | `minirekorder/aufnahmen/loeschen` | Nachricht `ALLE` löscht alle Clips des Rekorders |
 
 Die App legt damit ein eigenes Gerät „Mini-Rekorder“ an. Sie verschickt selbst keine Pushes.

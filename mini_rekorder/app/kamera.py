@@ -68,6 +68,15 @@ class Kamera:
         elif not an:
             self._scharf.clear()
 
+    def aufnehmen(self):
+        """Aufnahme auf Wunsch: Vorlauf und Nachlauf wie bei einer Bewegung."""
+        if not self._laeuft():
+            self.log.info("Aufnahme auf Wunsch geht nur, solange scharf ist")
+            return
+        jetzt = time.monotonic()
+        self.log.info("Aufnahme auf Wunsch")
+        self._wunsch(jetzt - self.o.vorlauf, jetzt + self.o.nachlauf, False)
+
     def beenden(self):
         self._ende = True
         self._scharf.set()

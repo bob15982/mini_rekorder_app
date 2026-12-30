@@ -1,4 +1,5 @@
 """Verbindung zu Home Assistant (nur lesen) und MQTT."""
+import contextlib
 import json
 import logging
 import os
@@ -29,8 +30,8 @@ def schalter_lesen(name):
 
 
 class Mqtt:
-    def __init__(self, kameras, alles_loeschen):
-        self.kameras, self._alles_loeschen = kameras, alles_loeschen
+    def __init__(self, kameras, alles_loeschen, aufnehmen):
+        self.kameras, self._alles_loeschen, self._aufnehmen = kameras, alles_loeschen, aufnehmen
         self.verbunden = False
         zugang = _holen("/services/mqtt")["data"]
         c = self._c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="mini-rekorder")
@@ -53,6 +54,8 @@ class Mqtt:
         self.verbunden = True
         self._anmelden()
         c.subscribe(LOESCHEN, qos=1)
+        for k in self.kameras:
+            c.subscribe(f"{BASIS}/{k.name}/aufnehmen", qos=1)
         self.senden(STATUS, "online", True)
         log.info("MQTT verbunden")
 
@@ -62,6 +65,9 @@ class Mqtt:
     def _nachricht(self, _c, _u, m):
         if m.topic == LOESCHEN and m.payload == b"ALLE" and not m.retain:
             self._alles_loeschen()
+        for k in self.kameras:
+            if m.topic == f"{BASIS}/{k.name}/aufnehmen" and m.payload == b"JETZT" and not m.retain:
+                self._aufnehmen(k.name)
 
     def senden(self, thema, inhalt, behalten=False):
         if isinstance(inhalt, dict):
@@ -79,7 +85,8 @@ class Mqtt:
             self.senden(f"{BASIS}/{kamera}/clip", inhalt)
 
     def beenden(self):
-        self._c.publish(STATUS, "offline", qos=1, retain=True).wait_for_publish(3)
+        with contextlib.suppress(RuntimeError, ValueError):  # MQTT ist schon weg, dann meldet der Broker „offline“ selbst
+            self._c.publish(STATUS, "offline", qos=1, retain=True).wait_for_publish(3)
         self._c.disconnect()
         self._c.loop_stop()
 

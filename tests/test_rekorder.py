@@ -13,6 +13,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -335,6 +336,33 @@ class TestKamera(Ordner):
         k._scharf_seit -= 46
         self.assertTrue(k.gestoert)
 
+    def test_aufnahme_auf_wunsch(self):
+        video = Path(self.ordner, "quelle.mkv")
+        testvideo(video)
+        k = self.neu()
+        k._fertigsteller = ThreadPoolExecutor(1)
+        k.aufnehmen()  # nicht scharf
+        self.assertIsNone(k._bis)
+        k.scharf(True)
+        k.aufnehmen()
+        with mock.patch.object(KameraOptionen, "url", return_value=str(video)):
+            k._strom_lesen("stream1", True, False)
+        k._clip_zu()
+        k._fertigsteller.shutdown()
+        (kam, art, inhalt), = self.meldungen
+        self.assertEqual((kam, art, inhalt["person"]), ("hinten", "clip", False))
+        with av.open(inhalt["datei"]) as c:
+            self.assertEqual(sum(1 for _ in c.decode(video=0)), 60)
+
+    def test_wunsch_kommt_nur_mit_der_richtigen_nachricht_an(self):
+        m = zuhause.Mqtt.__new__(zuhause.Mqtt)
+        m.kameras, m._alles_loeschen, m._aufnehmen = (VORNE, HINTEN), mock.Mock(), mock.Mock()
+        for thema, inhalt, alt in (("hinten/aufnehmen", b"JETZT", False), ("hinten/aufnehmen", b"JETZT", True),
+                                   ("vorne/aufnehmen", b"x", False), ("aufnahmen/loeschen", b"JETZT", False)):
+            m._nachricht(None, None, mock.Mock(topic=f"minirekorder/{thema}", payload=inhalt, retain=alt))
+        m._aufnehmen.assert_called_once_with("hinten")
+        m._alles_loeschen.assert_not_called()
+
     def test_meldung_passt_zu_den_bedingungen_der_automationen(self):
         e = self.neu()._ereignis(1.8e9)
         # so prüfen die heutigen Automationen frigate/reviews
@@ -359,6 +387,11 @@ class TestHomeAssistant(unittest.TestCase):
         for zustand, soll in (("on", True), ("off", False), ("unavailable", None)):
             with mock.patch.object(zuhause, "_holen", return_value={"state": zustand}):
                 self.assertIs(zuhause.schalter_lesen("input_boolean.x"), soll)
+
+    def test_beenden_ohne_mqtt(self):
+        m = zuhause.Mqtt.__new__(zuhause.Mqtt)
+        m._c = zuhause.mqtt.Client(zuhause.mqtt.CallbackAPIVersion.VERSION2)
+        m.beenden()
 
     def test_nur_eigene_themen(self):
         for thema in (zuhause.BASIS, zuhause.STATUS, zuhause.LOESCHEN):

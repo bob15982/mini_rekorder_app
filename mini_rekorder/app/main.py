@@ -83,7 +83,8 @@ def main():
         jetzt = takt[0] = time.monotonic()
         if mqtt is None:
             try:
-                mqtt = zuhause.Mqtt(o.kameras, lambda: log.info("%d Clips gelöscht", alles_loeschen(ORDNER, o.kameras)))
+                mqtt = zuhause.Mqtt(o.kameras, lambda: log.info("%d Clips gelöscht", alles_loeschen(ORDNER, o.kameras)),
+                                    lambda name: next(k for k in kameras if k.k.name == name).aufnehmen())
             except (OSError, KeyError, ValueError):
                 log.warning("MQTT ist noch nicht erreichbar")
         gelesen = zuhause.schalter_lesen(o.scharf_schalter)
