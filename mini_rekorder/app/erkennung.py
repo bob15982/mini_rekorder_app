@@ -1,7 +1,7 @@
 """Bewegung, Personenerkennung und Bestätigung über mehrere Bilder.
 
-Zwei Modelle: NanoDet-Plus-m sucht laufend (schnell). Bevor etwas gemeldet wird, schaut D-FINE-N
-einmal genauer hin (langsamer, irrt sich viel seltener).
+Zwei Modelle: NanoDet-Plus-m sucht laufend (schnell) und darf schon bei einem schwachen Verdacht
+anschlagen. Ob es wirklich eine Person ist, entscheidet D-FINE-N (langsamer, irrt sich viel seltener).
 """
 import os
 import threading
@@ -53,7 +53,7 @@ class Personenerkennung:
         return flaeche, f
 
     def wirklich(self, bild, kasten):
-        """Gegenprüfung: Ist im Kasten und seiner Umgebung wirklich eine Person?"""
+        """Gegenprüfung: Wie sicher ist im Kasten und seiner Umgebung wirklich eine Person?"""
         hoehe, breite = bild.shape[:2]
         x0, y0, x1, y1 = kasten
         seite = int(min(max((x1 - x0) * 1.6, (y1 - y0) * 1.6, hoehe * 0.6), hoehe))
@@ -63,7 +63,7 @@ class Personenerkennung:
         x = (flaeche.transpose(2, 0, 1)[None] / 255).astype(np.float32)
         with self._sperre:
             punkte = self._genau.run(["logits"], {"pixel_values": x})[0][0, :, 0]
-        return float(1 / (1 + np.exp(-punkte.max()))) >= 0.4
+        return float(1 / (1 + np.exp(-punkte.max())))
 
     def beste_person(self, bild, ausschnitt):
         """(Sicherheit, Kasten in Bildpunkten) der sichersten Person im Ausschnitt eines RGB-Bilds."""
@@ -139,35 +139,47 @@ def bewegt_sich(maske, kasten, breite, hoehe):
 
 
 class Bestaetigung:
-    """Meldet eine Person erst nach mehreren Treffern und beendet das Ereignis nach einer Pause."""
+    """Meldet eine Person nach mehreren gegengeprüften Treffern und beendet das Ereignis nach einer Pause.
 
-    def __init__(self, schwelle=0.5, treffer=3, fenster=4.0, pause=10.0):
+    Kleine, halb verdeckte oder fast stillstehende Personen erreichen im schnellen Modell oft nur 30 bis 50 %.
+    Darum genügt für einen Verdacht schon ein Teil der Schwelle; dafür zählt nur, was die Gegenprüfung bestätigt.
+    """
+
+    VERDACHT = 0.6  # Anteil der eingestellten Schwelle
+    WIRKLICH = 0.5  # so sicher muss die Gegenprüfung sein
+
+    def __init__(self, schwelle=0.5, treffer=2, fenster=4.0, pause=10.0, erholung=1.0):
         self.schwelle, self.treffer, self.fenster, self.pause = schwelle, treffer, fenster, pause
+        self.erholung = erholung  # nach einem Nein so lange nicht wieder gegenprüfen, das spart Rechenzeit
         self._zeiten = deque()
+        self._erst_ab = float("-inf")
         self.aktiv = False
         self.zuletzt = self.beginn = 0.0
 
-    def neu(self, zeit, sicherheit, bewegt):
-        """Gibt 'start', 'ende' oder None zurück."""
+    def verdacht(self, sicherheit, bewegt):
+        """Schwache Treffer zählen nur mit Bewegung, sonst hielte eine Figur neben der Tür alles offen."""
+        return bewegt and sicherheit >= self.schwelle * self.VERDACHT
+
+    def neu(self, zeit, sicherheit, bewegt, gegenpruefung):
+        """Gibt 'start', 'ende', 'treffer', 'nein' oder None zurück. gegenpruefung() liefert die zweite Meinung."""
         if self.aktiv:
-            if sicherheit >= self.schwelle:
+            if sicherheit >= self.schwelle or self.verdacht(sicherheit, bewegt):
                 self.zuletzt = zeit
             return self.takt(zeit)
-        while self._zeiten and zeit - self._zeiten[0][0] > self.fenster:
+        while self._zeiten and zeit - self._zeiten[0] > self.fenster:
             self._zeiten.popleft()
-        if sicherheit >= self.schwelle and bewegt:
-            self._zeiten.append((zeit, sicherheit))
-            hoechste = max(s for _, s in self._zeiten)
-            if len(self._zeiten) >= self.treffer and hoechste >= min(self.schwelle + 0.1, 0.95):
-                self.beginn = self._zeiten[0][0]
-                self._zeiten.clear()
-                self.aktiv, self.zuletzt = True, zeit
-                return "start"
-        return None
-
-    def verwerfen(self):
-        """Die Gegenprüfung sagt nein. Weitere Treffer dürfen es erneut versuchen."""
-        self.aktiv = False
+        if zeit < self._erst_ab or not self.verdacht(sicherheit, bewegt):
+            return None
+        if gegenpruefung() < self.WIRKLICH:
+            self._erst_ab = zeit + self.erholung
+            return "nein"
+        self._zeiten.append(zeit)
+        if len(self._zeiten) < self.treffer:
+            return "treffer"
+        self.beginn = self._zeiten[0]
+        self._zeiten.clear()
+        self.aktiv, self.zuletzt = True, zeit
+        return "start"
 
     def takt(self, zeit):
         if self.aktiv and zeit - self.zuletzt > self.pause:

@@ -89,36 +89,50 @@ class TestOptionen(Ordner):
 
 
 class TestBestaetigung(unittest.TestCase):
-    def test_drei_treffer_starten_und_pause_beendet(self):
-        b = Bestaetigung()
-        self.assertEqual([b.neu(t, 0.7, True) for t in (1, 1.5, 2)], [None, None, "start"])
-        self.assertEqual(b.beginn, 1)
-        self.assertIsNone(b.neu(11, 0.1, True))
-        self.assertEqual(b.takt(12.1), "ende")
+    def setUp(self):
+        self.b = Bestaetigung()
+        self.geprueft = 0
+
+    def neu(self, zeit, sicherheit, bewegt=True, wirklich=0.8):
+        def gegenpruefung():
+            self.geprueft += 1
+            return wirklich
+        return self.b.neu(zeit, sicherheit, bewegt, gegenpruefung)
+
+    def test_zwei_treffer_starten_und_pause_beendet(self):
+        self.assertEqual([self.neu(t, 0.7) for t in (1, 1.5)], ["treffer", "start"])
+        self.assertEqual(self.b.beginn, 1)
+        self.assertIsNone(self.neu(11, 0.1))
+        self.assertEqual(self.b.takt(12.1), "ende")
 
     def test_einzelne_treffer_melden_nichts(self):
-        b = Bestaetigung()
-        self.assertFalse(any(b.neu(t, 0.9, True) for t in (0, 5, 10, 15)))
+        self.assertNotIn("start", [self.neu(t, 0.9) for t in (0, 5, 10, 15)])
 
-    def test_nach_verworfenem_verdacht_geht_es_weiter(self):
-        b = Bestaetigung()
-        self.assertEqual([b.neu(t, 0.8, True) for t in (0, 1, 2)][-1], "start")
-        b.verwerfen()
-        self.assertEqual([b.neu(t, 0.8, True) for t in (3, 4, 5)], [None, None, "start"])
+    def test_schwacher_verdacht_reicht_wenn_die_gegenpruefung_zustimmt(self):
+        # Halb verdeckte Person: dazwischen ging jedes zweite Bild an eine Figur neben der Tür
+        folge = [(0, 0.46, True), (0.4, 0.24, False), (0.8, 0.42, True)]
+        self.assertEqual([self.neu(*f) for f in folge], ["treffer", None, "start"])
 
-    def test_jacke_am_haken_meldet_nichts(self):
-        b = Bestaetigung()
-        self.assertFalse(any(b.neu(t / 2, 0.9, False) for t in range(20)))
+    def test_gegenpruefung_sagt_nein(self):
+        self.assertNotIn("start", [self.neu(t * 0.4, 0.9, wirklich=0.4) for t in range(50)])
+        self.assertLess(self.geprueft, 20)  # nicht bei jedem Bild, das kostet zu viel Rechenzeit
+        self.assertEqual([self.neu(t, 0.8) for t in (30, 31)], ["treffer", "start"])
 
-    def test_nur_knappe_treffer_melden_nichts(self):
-        b = Bestaetigung()
-        self.assertFalse(any(b.neu(t / 2, 0.52, True) for t in range(20)))
+    def test_ohne_bewegung_oder_verdacht_keine_gegenpruefung(self):
+        for t in range(20):
+            self.neu(t / 2, 0.9, bewegt=False)
+            self.neu(t / 2, 0.25)
+        self.assertEqual(self.geprueft, 0)
 
     def test_stillstehende_person_haelt_das_ereignis_offen(self):
-        b = Bestaetigung()
-        for t in (0, 1, 2):
-            b.neu(t, 0.8, True)
-        self.assertFalse(any(b.neu(t, 0.8, False) for t in range(3, 60)))
+        for t in (0, 1):
+            self.neu(t, 0.8)
+        self.assertFalse(any(self.neu(t, 0.8, False) for t in range(2, 60)))
+
+    def test_figur_neben_der_tuer_haelt_nichts_offen(self):
+        for t in (0, 1):
+            self.neu(t, 0.8)
+        self.assertIn("ende", [self.neu(t, 0.33, False) for t in range(2, 20)])
 
 
 class TestBewegung(unittest.TestCase):
@@ -156,7 +170,7 @@ class TestModell(unittest.TestCase):
         for wert in (0, 114, 255):
             s, (x0, y0, x1, y1) = p.beste_person(np.full((360, 640, 3), wert, np.uint8), (0, 0, 640, 360))
             self.assertLess(s, 0.3)
-            self.assertFalse(p.wirklich(np.full((360, 640, 3), wert, np.uint8), (300, 100, 360, 300)))
+            self.assertLess(p.wirklich(np.full((360, 640, 3), wert, np.uint8), (300, 100, 360, 300)), 0.3)
             self.assertTrue(0 <= x0 <= x1 <= 640 and 0 <= y0 <= y1 <= 360)
 
 

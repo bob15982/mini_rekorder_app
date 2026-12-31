@@ -254,6 +254,8 @@ class Kamera:
         pruefung = Bestaetigung(self.o.schwelle)
         kasten = ereignis = None
         fehlschlaege = 0
+        wirklich = 0.0
+        notiert = -UNENDLICH
         while not self._ende:
             with self._platz:
                 if self._auftrag is None:
@@ -274,12 +276,20 @@ class Kamera:
                 else:
                     teil = (0, 0, breite, hoehe)
                 sicherheit, kasten = self._personen.beste_person(rgb, teil)
-                was = pruefung.neu(zeit, sicherheit, bewegt_sich(maske, kasten, breite, hoehe))
-                if was == "start" and not self._personen.wirklich(rgb, kasten):
-                    pruefung.verwerfen()
-                    was, sicherheit = None, 0.0
-                    self.log.info("Verdacht verworfen, keine Person")
-                treffer = sicherheit >= self.o.schwelle
+                bewegt = bewegt_sich(maske, kasten, breite, hoehe)
+
+                def gegenpruefung():
+                    nonlocal wirklich
+                    wirklich = self._personen.wirklich(rgb, kasten)
+                    return wirklich
+
+                was = pruefung.neu(zeit, sicherheit, bewegt, gegenpruefung)
+                if was in ("nein", "treffer") and jetzt - notiert > 60:
+                    notiert = jetzt
+                    self.log.info("Verdacht auf eine Person (%.0f %%), Gegenprüfung %.0f %%", sicherheit * 100, wirklich * 100)
+                # Ein Nein zählt als Fehlschlag, auch wenn sich das schnelle Modell sicher war
+                treffer = was in ("start", "treffer") or (
+                    was != "nein" and (sicherheit >= self.o.schwelle or pruefung.aktiv and pruefung.verdacht(sicherheit, bewegt)))
                 fehlschlaege = 0 if treffer else fehlschlaege + 1
                 if treffer and (was == "start" or sicherheit > self._bestes[0] + 0.05):
                     self._bestes = (sicherheit, self._jpeg(rgb))
@@ -289,7 +299,7 @@ class Kamera:
                 self._person_da = True
                 ereignis = self._ereignis(wanduhr(pruefung.beginn))
                 self._wunsch(pruefung.beginn - self.o.vorlauf, UNENDLICH, True)
-                self.log.info("Person erkannt (Sicherheit %.0f %%)", self._bestes[0] * 100)
+                self.log.info("Person erkannt (Sicherheit %.0f %%)", wirklich * 100)
                 self._melden(self.k.name, "new", (ereignis, ereignis))
             elif was == "ende":
                 self._person_da = False
